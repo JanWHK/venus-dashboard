@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Deploy the Helio dashboard to production (victron.afrinam.com).
 #
-# Production is a plain docker-compose stack ("venus") on the host `labwhk`,
-# served by Dokploy's Traefik via file provider. Nothing auto-deploys: merging
+# Production is a plain docker-compose stack ("venus") on the HP VM `ubuntu-apps`
+# (192.168.100.105, moved from the Dell `labwhk` on 2026-11-27), served by the
+# edge Traefik on the same VM via file provider. Nothing auto-deploys: merging
 # to main does not ship. See ../SKILL.md for the full picture.
 #
 #   ./deploy-production.sh --check    # report drift only, change nothing
@@ -10,12 +11,14 @@
 #   ./deploy-production.sh --verify   # re-run verification against what is live
 set -euo pipefail
 
-SSH_TARGET="${VENUS_PROD_SSH:-janj@192.168.100.104}"
+SSH_TARGET="${VENUS_PROD_SSH:-janj@192.168.100.105}"
 APP_DIR="${VENUS_APP_DIR:-/opt/labwhk/apps/venus}"
 PROJECT="venus"                      # load-bearing: volume + Traefik container name
-COMPOSE_FILE="docker-compose.prod.yml"
+COMPOSE_FILE="docker-compose.hp.yml"   # publishes 192.168.100.105:8101 for Traefik
 ENV_FILE=".env"
 DOMAIN="victron.afrinam.com"
+# The VM Traefik binds 192.168.100.105:443 only (not loopback).
+ORIGIN_IP="${VENUS_ORIGIN_IP:-192.168.100.105}"
 BRANCH="${VENUS_DEPLOY_BRANCH:-main}"
 GX_MQTT_PORT_DEC=8883
 GX_MQTT_PORT_HEX=22B3
@@ -26,21 +29,20 @@ ok()   { printf '%s  ok%s   %s\n' "$c_grn" "$c_off" "$1"; }
 warn() { printf '%s  warn%s %s\n' "$c_yel" "$c_off" "$1"; }
 die()  { printf '%s  FAIL%s %s\n' "$c_red" "$c_off" "$1" >&2; exit 1; }
 
-# git in a throwaway container: the app dir is root-owned, and this avoids
-# needing git on the host or fighting `safe.directory`.
+# The app dir and .env are root-owned; the ssh user has passwordless sudo on the VM.
+# `origin` is git@github.com with a read-only deploy key, set per checkout via
+# core.sshCommand (/opt/labwhk/deploy-keys/venus), so pulls need no token.
 remote_git() {
-  ssh "$SSH_TARGET" "docker run --rm -v $APP_DIR:/w -w /w alpine/git:latest \
-    -c safe.directory='*' $*"
+  ssh "$SSH_TARGET" "sudo git -c safe.directory=$APP_DIR -C $APP_DIR $*"
 }
 
 remote_compose() {
-  ssh "$SSH_TARGET" "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-    -v $APP_DIR:/w -w /w docker:cli compose -p $PROJECT \
+  ssh "$SSH_TARGET" "cd $APP_DIR && sudo docker compose -p $PROJECT \
     -f $COMPOSE_FILE --env-file $ENV_FILE $*"
 }
 
 origin_code() {
-  ssh "$SSH_TARGET" "curl -sk --resolve $DOMAIN:443:127.0.0.1 -o /dev/null \
+  ssh "$SSH_TARGET" "curl -sk --resolve $DOMAIN:443:$ORIGIN_IP -o /dev/null \
     -w '%{http_code}' https://$DOMAIN$1"
 }
 
@@ -123,7 +125,7 @@ case "${1:-deploy}" in
     step "Deploying origin/$BRANCH to $DOMAIN"
     check_drift && { ok "already up to date"; verify; exit 0; }
     step "Pulling latest main into the production checkout"
-    remote_git pull origin main || die "git pull failed (expired checkout token? set a fresh remote URL)"
+    remote_git pull origin main || die "git pull failed (deploy key /opt/labwhk/deploy-keys/venus still registered on GitHub?)"
     DEPLOYED=$(remote_git log --oneline -1); ok "deployed checkout: $DEPLOYED"
     step "Rebuilding and recreating the stack"
     remote_compose up -d --build | tail -4
