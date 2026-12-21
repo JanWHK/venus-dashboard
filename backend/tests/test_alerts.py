@@ -176,3 +176,24 @@ def test_critical_guidance(power, state):
     for text in (body, action):
         assert ("Keep charging" in text) == (state == "Charging")
         assert ("restore charging" in text) == (state in ("Discharging", "Idle"))
+
+
+@pytest.mark.parametrize("power,seconds", [(100, 1830), (-100, 630), (0, 630), (None, 630)])
+def test_reminder_uses_current_power(client, power, seconds):
+    cross(client, 15)
+    with Session(sync_engine) as session:
+        incident = session.query(BatteryAlert).one()
+        incident_id = incident.id
+        incident.delivery = "sent"
+        session.commit()
+    live = snapshot(16)
+    live["metrics"]["battery_power"] = 100
+    client.portal.call(alerts.evaluate, live, BASE + timedelta(seconds=seconds - 1), seconds - 1)
+    assert rows()[0].delivery == "sent"
+    live["metrics"]["battery_power"] = power
+    client.portal.call(alerts.evaluate, live, BASE + timedelta(seconds=seconds), seconds)
+    updated, = rows()
+    assert updated.id == incident_id
+    assert updated.delivery == "pending"
+    assert updated.soc == 16
+    assert f"Incident #{incident_id}" in alerts.message(updated, power)

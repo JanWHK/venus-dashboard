@@ -49,11 +49,16 @@ def channels():
     }
 
 
+def is_charging(power):
+    return (isinstance(power, (int, float)) and not isinstance(power, bool)
+            and math.isfinite(power) and power > 20)
+
+
 def guidance(threshold, power):
     # Match the dashboard's 20 W idle band.
     if not isinstance(power, (int, float)) or isinstance(power, bool) or not math.isfinite(power):
         return "Power flow unknown", "Check charging status and reduce nonessential loads."
-    if power > 20:
+    if is_charging(power):
         return "Charging", "Keep charging and reduce nonessential loads until the battery recovers."
     return ("Discharging" if power < -20 else "Idle"), ACTIONS[threshold]
 
@@ -66,7 +71,7 @@ def message(row, power):
             f"Battery {row.soc:.1f}% (threshold {row.threshold}%).\n"
             f"{action}\n"
             f"Observed: {row.last_notice_at.isoformat()}\n"
-            f"Alert #{row.id}. Open Helio to acknowledge. No device controls were changed.")
+            f"Incident #{row.id}. Open Helio to acknowledge. No device controls were changed.")
 
 
 def send_telegram(body):
@@ -165,9 +170,10 @@ async def evaluate(snapshot, now=None, monotonic=None):
             for row in active:
                 if row.threshold > threshold and row.delivery == "pending":
                     row.delivery = "superseded"
+        repeat_seconds = 1800 if is_charging(snapshot["metrics"].get("battery_power")) else 600
         for row in active:
             if (row.threshold == 15 and not row.resolved_at and not row.acknowledged_at
-                    and soc <= 20 and (now - row.last_notice_at).total_seconds() >= 600
+                    and soc <= 20 and (now - row.last_notice_at).total_seconds() >= repeat_seconds
                     and row.delivery != "pending"):
                 row.soc = soc
                 row.last_notice_at = now
