@@ -158,3 +158,21 @@ def test_email_requires_tls_and_uses_configured_recipient(client, monkeypatch):
         assert connection.send_message.call_args.args[0]["To"] == "to@example.test"
     monkeypatch.setenv("SMTP_SECURITY", "none")
     assert not alerts.send_email("Test")
+
+
+@pytest.mark.parametrize("power,state", [(21, "Charging"), (-21, "Discharging"),
+                                         (20, "Idle"), (-20, "Idle"), (None, "Power flow unknown")])
+def test_critical_guidance(power, state):
+    row = BatteryAlert(id=1, threshold=15, soc=12, last_notice_at=BASE)
+    live = snapshot(12)
+    live["metrics"]["battery_power"] = power
+    body = alerts.message(row, power)
+    assert state in body.splitlines()[0]
+    assert ("CRITICAL" in body) == (state != "Charging")
+    active = alerts.payload(row, live)
+    assert active["severity"] == ("charging" if state == "Charging" else "critical")
+    action = active["action"]
+    assert action.startswith(state)
+    for text in (body, action):
+        assert ("Keep charging" in text) == (state == "Charging")
+        assert ("restore charging" in text) == (state in ("Discharging", "Idle"))
