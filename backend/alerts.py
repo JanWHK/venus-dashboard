@@ -49,10 +49,22 @@ def channels():
     }
 
 
-def message(row):
-    return (f"Helio — {LABELS[row.threshold].upper()} battery alert\n"
+def guidance(threshold, power):
+    # Match the dashboard's 20 W idle band.
+    if not isinstance(power, (int, float)) or isinstance(power, bool) or not math.isfinite(power):
+        return "Power flow unknown", "Check charging status and reduce nonessential loads."
+    if power > 20:
+        return "Charging", "Keep charging and reduce nonessential loads until the battery recovers."
+    return ("Discharging" if power < -20 else "Idle"), ACTIONS[threshold]
+
+
+def message(row, power):
+    state, action = guidance(row.threshold, power)
+    title = ("Battery Charging" if state == "Charging"
+             else f"{LABELS[row.threshold].upper()} battery alert · {state}")
+    return (f"Helio — {title}\n"
             f"Battery {row.soc:.1f}% (threshold {row.threshold}%).\n"
-            f"{ACTIONS[row.threshold]}\n"
+            f"{action}\n"
             f"Observed: {row.last_notice_at.isoformat()}\n"
             f"Alert #{row.id}. Open Helio to acknowledge. No device controls were changed.")
 
@@ -168,7 +180,8 @@ async def evaluate(snapshot, now=None, monotonic=None):
 async def deliver_pending(now=None):
     now = now or datetime.now(timezone.utc)
     # Do not send apparently current low-battery warnings using stale telemetry.
-    soc = valid_soc(collector.snapshot())
+    snapshot = collector.snapshot()
+    soc = valid_soc(snapshot)
     if soc is None:
         return
     async with SessionLocal() as session:
@@ -180,7 +193,7 @@ async def deliver_pending(now=None):
             if soc > row.threshold + 5 or (now - row.last_notice_at).total_seconds() > 3600:
                 row.delivery = "expired"
                 continue
-            body = message(row)
+            body = message(row, snapshot["metrics"].get("battery_power"))
             ok, delay = await asyncio.to_thread(send_telegram, body) if configured["telegram"] else (False, 60)
             row.telegram = "sent" if ok else "failed" if configured["telegram"] else "not_configured"
             if not ok:
@@ -203,9 +216,16 @@ async def delivery_loop():
         await asyncio.sleep(5)
 
 
-def payload(row):
+def payload(row, snapshot=None):
+    severity = LABELS[row.threshold].lower()
+    action = ACTIONS[row.threshold]
+    if snapshot is not None and valid_soc(snapshot) is not None:
+        state, advice = guidance(row.threshold, snapshot["metrics"].get("battery_power"))
+        if state == "Charging":
+            severity = "charging"
+        action = f"{state}. {advice}"
     return {"id": row.id, "threshold": row.threshold, "soc": row.soc,
-            "severity": LABELS[row.threshold].lower(), "action": ACTIONS[row.threshold],
+            "severity": severity, "action": action,
             "created_at": row.created_at, "last_notice_at": row.last_notice_at,
             "resolved_at": row.resolved_at, "acknowledged_at": row.acknowledged_at,
             "delivery": row.delivery, "telegram": row.telegram, "email": row.email}
@@ -217,8 +237,9 @@ async def status():
         active = (await session.scalars(select(BatteryAlert).where(
             BatteryAlert.resolved_at.is_(None)).order_by(BatteryAlert.threshold))).all()
         recent = (await session.scalars(select(BatteryAlert).order_by(BatteryAlert.id.desc()).limit(20))).all()
-    return {"active": [payload(row) for row in active], "recent": [payload(row) for row in recent],
-            "channels": channels(), "soc": valid_soc(collector.snapshot())}
+    snapshot = collector.snapshot()
+    return {"active": [payload(row, snapshot) for row in active], "recent": [payload(row, snapshot) if row.resolved_at is None else payload(row) for row in recent],
+            "channels": channels(), "soc": valid_soc(snapshot)}
 
 
 @router.post("/{alert_id}/acknowledge", dependencies=[Depends(require_csrf_header)])
