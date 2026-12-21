@@ -2,13 +2,13 @@
 
 ## Web Dashboard (Helio)
 - **Local:** http://localhost:8081 (`docker compose up -d --build` — project name `victron-helio` is pinned in `.env` via `COMPOSE_PROJECT_NAME`)
-- **Production:** https://victron.afrinam.com — plain compose stack (`-p venus`) at `/opt/labwhk/apps/venus` on `labwhk` (LAN `192.168.100.104`, SSH user `janj`), served by Dokploy's Traefik. **Deploy with `.claude/skills/deploying-to-production`** — merging to main does not ship.
+- **Production:** https://victron.afrinam.com — plain compose stack (`-p venus`) at `/opt/labwhk/apps/venus` on the HP VM `ubuntu-apps` (LAN `192.168.100.105`, SSH user `janj`, passwordless sudo), served by the edge Traefik on the same VM (frontend published on `192.168.100.105:8101`). On the Dell `labwhk` until 2026-11-27. **Deploy with `.claude/skills/deploying-to-production`** — merging to main does not ship.
 - **GitHub:** `JanWHK/venus-dashboard`
 - **Stack:** FastAPI + SQLAlchemy/asyncpg + Paho MQTT + React 18 + Recharts + PostgreSQL 15
 - **Auth:** first-use setup key (printed in backend log on an empty DB) creates the owner/admin; admins can add viewer accounts under Settings → People
 - **Test account (local dev only):** `jan` / `helio-dev-2026`; viewer `household` / `view-only-pass-1`. If login is rejected, the dev DB volume was likely recreated — re-create via the setup key in the backend log.
 
-### Production env vars (`/opt/labwhk/apps/venus/.env` on labwhk, root-owned)
+### Production env vars (`/opt/labwhk/apps/venus/.env` on the VM, root-owned)
 `DATABASE_URL` and `SYNC_DATABASE_URL` use `%40` for `@` in the password (URL encoding required).
 The MQTT block (`VENUS_HOST=192.168.21.10`, `VENUS_PORT=8883`, `MQTT_TRANSPORT=tcp`, `MQTT_TLS=true`, `MQTT_TLS_INSECURE=true`, `MQTT_USERNAME`, `MQTT_PASSWORD`) matches local `.env` — the GX broker rejects anonymous connections.
 If Postgres auth fails after redeployment, exec into `venus-db` and run:

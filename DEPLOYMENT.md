@@ -1,8 +1,9 @@
 # Deploying Helio
 
 Production: **https://victron.afrinam.com**. The live application is a plain Compose
-stack on `labwhk` (`janj@192.168.100.104`), under `/opt/labwhk/apps/venus`.
-Dokploy supplies Traefik routing only. Merging a PR does not deploy automatically.
+stack on the HP VM `ubuntu-apps` (`janj@192.168.100.105`), under `/opt/labwhk/apps/venus`,
+behind the edge Traefik on the same VM. It ran on the Dell `labwhk` (`192.168.100.104`)
+until 2026-11-27; Dokploy is retired. Merging a PR does not deploy automatically.
 
 The existing project deployment guide and script are read-only references for Codex:
 `.claude/skills/deploying-to-production/SKILL.md` and its `scripts/deploy-production.sh`.
@@ -11,10 +12,12 @@ Do not use the separate BarStockCount deployment skill for this repository.
 ## Required identity and safety checks
 
 - Compose project: **venus**. Preserve volume `venus_venus-db-data`.
-- Compose file: **docker-compose.prod.yml**. Environment file: server **.env**.
+- Compose file: **docker-compose.hp.yml** (publishes `192.168.100.105:8101` for Traefik;
+  `docker-compose.prod.yml` is the obsolete Dell variant). Environment file: server **.env**.
 - Containers: `venus-venus-db-1`, `venus-venus-backend-1`, `venus-venus-frontend-1`.
 - Keep one backend process. Keep the existing DB/MQTT credentials and GX route.
-- Never print `.env` or the production Git remote: its URL contains credentials.
+- Never print `.env`. The production checkout pulls with a read-only deploy key
+  (`/opt/labwhk/deploy-keys/venus`); never put a token in its remote URL.
 - Never reset a dirty production checkout, remove volumes, or change DB passwords
   as a routine deployment step. Investigate unexpected differences first.
 - Review schema changes and take a database backup before deployment.
@@ -48,10 +51,8 @@ same validated checkout explicitly and verify the running assets and containers.
 The manual rebuild, if the script fails, is:
 
 ```sh
-rtk ssh janj@192.168.100.104 'docker run --rm \
-  -v /var/run/docker.sock:/var/run/docker.sock \
-  -v /opt/labwhk/apps/venus:/w -w /w docker:cli \
-  compose -p venus -f docker-compose.prod.yml --env-file .env up -d --build'
+rtk ssh janj@192.168.100.105 'cd /opt/labwhk/apps/venus && sudo docker compose \
+  -p venus -f docker-compose.hp.yml --env-file .env up -d --build'
 ```
 
 If only the backend is recreated and the frontend proxy returns 502, check direct
@@ -67,7 +68,7 @@ Environment additions are optional Telegram/SMTP values; absent credentials leav
 the app alarm functional and display external channels as not configured.
 
 Pre-release backup validated with `pg_restore --list`:
-`/home/janj/venus-backups/pre-battery-alerts-20260921.dump` on `labwhk`
+`/home/janj/venus-backups/pre-battery-alerts-20260921.dump` on the Dell `labwhk` (historical)
 (210,694 bytes, mode 600). Prior images, retained for recovery:
 
 - Backend: `sha256:21bd3696e99030a257918221fbcf2fa2a0d471d1c263dc5dc9339cf28f058bc8`.

@@ -1,0 +1,70 @@
+# Production on the HP VM `ubuntu-apps` (192.168.100.105), since 2026-11-27.
+# Same as docker-compose.prod.yml, but with no dokploy-network: the frontend is
+# published on 192.168.100.105:8101, where the edge Traefik (host network on the
+# same VM) routes victron.afrinam.com. Images are tagged :hp and rebuilt from
+# ./backend and ./frontend on deploy. Used by
+# .claude/skills/deploying-to-production/scripts/deploy-production.sh:
+#   sudo docker compose -p venus -f docker-compose.hp.yml --env-file .env up -d --build
+name: venus
+services:
+  venus-db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: venus
+      POSTGRES_USER: venus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-venus}
+    volumes:
+      - venus-db-data:/var/lib/postgresql/data
+    networks: [venus-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U venus"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  venus-backend:
+    image: venus-venus-backend:hp
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://venus:venus@venus-db:5432/venus}
+      SYNC_DATABASE_URL: ${SYNC_DATABASE_URL:-postgresql+psycopg2://venus:venus@venus-db:5432/venus}
+      VENUS_HOST: ${VENUS_HOST:-192.168.21.10}
+      VENUS_PORT: ${VENUS_PORT:-9001}
+      PORTAL_ID: ${PORTAL_ID:-c0619ab43e45}
+      MQTT_TRANSPORT: ${MQTT_TRANSPORT:-websockets}
+      MQTT_WS_PATH: ${MQTT_WS_PATH:-/}
+      MQTT_TLS: ${MQTT_TLS:-false}
+      MQTT_TLS_INSECURE: ${MQTT_TLS_INSECURE:-false}
+      MQTT_USERNAME: ${MQTT_USERNAME:-}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      COOKIE_SECURE: "true"
+      DASHBOARD_SETUP_TOKEN: ${DASHBOARD_SETUP_TOKEN:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+    depends_on:
+      venus-db:
+        condition: service_healthy
+    networks: [venus-net]
+
+  venus-frontend:
+    image: venus-venus-frontend:hp
+    build: ./frontend
+    restart: unless-stopped
+    depends_on: [venus-backend]
+    ports:
+      - "192.168.100.105:8101:80"
+    networks: [venus-net]
+
+networks:
+  venus-net:
+
+volumes:
+  venus-db-data:

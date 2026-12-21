@@ -1,3 +1,4 @@
+# OBSOLETE since 2026-11-27: Dell-era production file (dokploy-network). Production uses docker-compose.hp.yml.
 services:
   venus-db:
     image: postgres:15-alpine

@@ -50,13 +50,13 @@ account exists. That account is admin; invite viewers under **Settings → Peopl
 - Recording defaults to a 15-minute summary; adjust in Settings. The 24h/7d charts
   fill as samples accumulate in `energy_samples`.
 
-### Production (plain Compose behind Dokploy Traefik)
+### Production (plain Compose behind the edge Traefik)
 
-Production lives at `/opt/labwhk/apps/venus` on `labwhk` (`192.168.100.104`),
-Compose project `venus`. Its private `.env` holds the same MQTT variables plus
+Production lives at `/opt/labwhk/apps/venus` on the HP VM `ubuntu-apps` (`192.168.100.105`),
+Compose project `venus`, compose file `docker-compose.hp.yml`. Its private `.env` holds the same MQTT variables plus
 `DATABASE_URL`/`SYNC_DATABASE_URL` (encode `@` in passwords as `%40`). Production
 forces Secure cookies. The backend must reach `192.168.21.10:8883`.
-Dokploy provides Traefik routing only; its UI does not deploy this stack.
+Nothing auto-deploys; Dokploy is retired.
 Read [DEPLOYMENT.md](DEPLOYMENT.md) before deploying.
 
 Battery notifications use Telegram with SMTP email fallback. See
