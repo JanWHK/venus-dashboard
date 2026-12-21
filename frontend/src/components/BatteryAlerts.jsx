@@ -57,7 +57,7 @@ export default function BatteryAlerts({ user }) {
     const key = `${current.id}:${current.last_notice_at}`;
     const now = Date.now();
     if (lastSound.current.key !== key ||
-        (current.threshold === 15 && now - lastSound.current.at >= 60000)) {
+        (current.threshold === 15 && current.severity !== "charging" && now - lastSound.current.at >= 60000)) {
       tone(current.threshold);
       lastSound.current = { key, at: now };
     }
@@ -113,8 +113,8 @@ export default function BatteryAlerts({ user }) {
         <summary>Delivery status &amp; recent alerts</summary>
         <p>Telegram: {data?.channels.telegram ? "configured" : "not configured"} · Email backup: {data?.channels.email ? "configured" : "not configured"}.</p>
         <p>Alerts need 30 seconds below a threshold. Recovery needs more than 5 percentage points above it.
-          Critical messages repeat every 10 minutes until acknowledged or recovered. Email is used if Telegram fails.</p>
-        <p>Sound works only while this page is open and the browser permits audio. Critical sound repeats every minute.
+          The 15% alert repeats every 30 minutes while charging and every 10 minutes otherwise, until acknowledged or recovered. Email is used if Telegram fails.</p>
+        <p>Sound works only while this page is open and the browser permits audio. The one-minute alarm pauses while charging.
           Telegram and email run on the server, even when this page is closed. An owner can acknowledge alerts for everyone.</p>
         {data && (!data.channels.telegram || !data.channels.email) &&
           <p>Notification setup is incomplete. Ask the server administrator to configure Telegram and SMTP using ALERTS.md.</p>}
