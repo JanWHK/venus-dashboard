@@ -124,10 +124,22 @@ class LiveCollector:
                 _, get, *_, source = self._readings(fresh)
                 if source == "generator" and get("vebus", path) == value:
                     run = self.generator_run
+                    run.setdefault("hz_start", now)
+                    self._refresh_frequency_window(now)
                     if value < run.get("lowest_hz", math.inf):
                         run["lowest_hz"] = value
                     if value > run.get("highest_hz", -math.inf):
                         run["highest_hz"] = value
+
+    def _refresh_frequency_window(self, now):
+        run = self.generator_run
+        if run is None:
+            return
+        start = run.get("hz_start")
+        if start is not None and now - start >= 600:
+            run["hz_start"] = start + ((now - start) // 600) * 600
+            run.pop("lowest_hz", None)
+            run.pop("highest_hz", None)
 
     def _track_generator(self, now):
         """Run-length state machine. Caller must hold the lock."""
@@ -248,6 +260,7 @@ class LiveCollector:
         with self.lock:
             self._track_generator(now)
             values = {key: dict(item) for key, item in self.values.items()}
+            self._refresh_frequency_window(now)
             run = self.generator_run or {}
             low, high = run.get("lowest_hz"), run.get("highest_hz")
             connected, error = self.connected, self.error

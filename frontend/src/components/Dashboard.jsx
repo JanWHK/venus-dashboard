@@ -482,8 +482,8 @@ function GeneratorPanel({ metrics: m, activeRun }) {
         <div className="gen-stat"><span>Voltage seen</span><strong>{number(m.ac_in_voltage)} <small>V</small></strong></div>
         <div className="frequency-stats">
           <div className="gen-stat"><span>Frequency seen</span><strong>{number(m.ac_in_frequency)} <small>Hz</small></strong></div>
-          <div className="gen-stat"><span>Lowest</span><strong>{number(m.generator_lowest_hz)} <small>Hz</small></strong></div>
-          <div className="gen-stat"><span>Highest</span><strong>{number(m.generator_highest_hz)} <small>Hz</small></strong></div>
+          <div className="gen-stat"><span>Low · 10 min</span><strong>{number(m.generator_lowest_hz)} <small>Hz</small></strong></div>
+          <div className="gen-stat"><span>High · 10 min</span><strong>{number(m.generator_highest_hz)} <small>Hz</small></strong></div>
         </div>
         <div className="gen-stat"><span>This run</span><strong>{formatDuration(activeRun?.duration_seconds) ?? "—"}</strong></div>
       </div>
