@@ -85,6 +85,8 @@ export function demoSnapshot() {
       ac_in_voltage: 231.2,
       ac_in_current: 4.1,
       ac_in_frequency: 50,
+      generator_lowest_hz: 47.9,
+      generator_highest_hz: 50.6,
       dc_load_power: 64,
       dc_load_current: 1.2,
       pv_voltage: 96.4,

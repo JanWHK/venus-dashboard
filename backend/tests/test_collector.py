@@ -265,3 +265,24 @@ def test_generator_state_signal_opens_and_closes_run():
     drained = collector.drain_generator_runs()
     assert len(drained) == 1 and drained[0]["duration_seconds"] == 500
     assert collector.drain_generator_runs() == []
+
+
+def test_frequency_records_only_generator_extremes_per_run():
+    collector = LiveCollector()
+    collector.connected = True
+    send(collector, "generator/0/State", 1)
+    send(collector, "vebus/0/Ac/ActiveIn/ActiveInput", 1)
+    path = "vebus/0/Ac/ActiveIn/L1/F"
+    for hz in (50, 47.9, 51.2, 49, 0, None):
+        send(collector, path, hz)
+    send(collector, "vebus/0/Ac/ActiveIn/ActiveInput", 0)
+    send(collector, path, 60)
+    metrics = collector.snapshot()["metrics"]
+    assert metrics["generator_lowest_hz"] == 47.9
+    assert metrics["generator_highest_hz"] == 51.2
+    send(collector, "generator/0/State", 0)
+    send(collector, "generator/0/State", 1)
+    send(collector, "vebus/0/Ac/ActiveIn/ActiveInput", 1)
+    send(collector, path, 50)
+    metrics = collector.snapshot()["metrics"]
+    assert metrics["generator_lowest_hz"] == metrics["generator_highest_hz"] == 50

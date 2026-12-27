@@ -105,7 +105,7 @@ class LiveCollector:
         except (ValueError, TypeError, KeyError):
             return
         key = "/".join(parts[2:])
-        path = "/".join(parts[3:])
+        path = "/".join(parts[4:])
         track = (path == "Timers/TimeOnGenerator"
                  or path.startswith("Ac/Genset/")
                  or (parts[2] == "generator" and path == "State"))
@@ -115,6 +115,19 @@ class LiveCollector:
             self.values[key] = {"value": value, "at": time.time()}
             if track:
                 self._track_generator(time.time())
+
+            if (parts[2] == "vebus" and path == "Ac/ActiveIn/L1/F"
+                    and self.connected and self.generator_run is not None
+                    and type(value) in (int, float) and value > 0):
+                now = time.time()
+                fresh = {k: v["value"] for k, v in self.values.items() if now - v["at"] <= STALE_SECONDS}
+                _, get, *_, source = self._readings(fresh)
+                if source == "generator" and get("vebus", path) == value:
+                    run = self.generator_run
+                    if value < run.get("lowest_hz", math.inf):
+                        run["lowest_hz"] = value
+                    if value > run.get("highest_hz", -math.inf):
+                        run["highest_hz"] = value
 
     def _track_generator(self, now):
         """Run-length state machine. Caller must hold the lock."""
@@ -195,14 +208,8 @@ class LiveCollector:
             self.generator_runs.clear()
             return runs
 
-    def snapshot(self, include_devices=False):
-        now = time.time()
-        with self.lock:
-            self._track_generator(now)
-            values = {key: dict(item) for key, item in self.values.items()}
-            connected, error = self.connected, self.error
-        fresh = {k: v["value"] for k, v in values.items() if connected and now - v["at"] <= STALE_SECONDS}
-
+    @staticmethod
+    def _readings(fresh):
         def number(value):
             return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
@@ -218,15 +225,6 @@ class LiveCollector:
             valid = [v for phase in (1, 2, 3) if (v := get("system", f"{prefix}/L{phase}/Power")) is not None]
             return sum(valid) if valid else None
 
-        def solar_sum(path):
-            valid = [number(v) for k, v in fresh.items() if k.startswith("solarcharger/")
-                     and k.split("/", 2)[2] == path and number(v) is not None]
-            return sum(valid) if valid else None
-
-        voltage = fallback(get("system", "Dc/Battery/Voltage"), get("battery", "Dc/0/Voltage"))
-        current = fallback(get("system", "Dc/Battery/Current"), get("battery", "Dc/0/Current"))
-        solar_parts = [v for v in (fallback(get("system", "Dc/Pv/Power"), solar_sum("Yield/Power")),
-                                  phases("Ac/PvOnOutput"), phases("Ac/PvOnGrid"), phases("Ac/PvOnGenset")) if v is not None]
         # ActiveInput 240 means no input is accepted. The configured input
         # source is independent of the input slot: this installation has its
         # generator on slot 0.
@@ -243,6 +241,29 @@ class LiveCollector:
         if active_input in (0, 1) and ac_in_connected is not False:
             ac_in_source = ("generator" if genset_power is not None and genset_power > GENSET_MIN_WATTS
                             else configured_source or {0: "grid", 1: "generator"}[active_input])
+        return number, get, fallback, phases, ac_in_connected, vebus_ac_in_power, genset_power, configured_source, ac_in_source
+
+    def snapshot(self, include_devices=False):
+        now = time.time()
+        with self.lock:
+            self._track_generator(now)
+            values = {key: dict(item) for key, item in self.values.items()}
+            run = self.generator_run or {}
+            low, high = run.get("lowest_hz"), run.get("highest_hz")
+            connected, error = self.connected, self.error
+        fresh = {k: v["value"] for k, v in values.items() if connected and now - v["at"] <= STALE_SECONDS}
+
+        number, get, fallback, phases, ac_in_connected, vebus_ac_in_power, genset_power, configured_source, ac_in_source = self._readings(fresh)
+
+        def solar_sum(path):
+            valid = [number(v) for k, v in fresh.items() if k.startswith("solarcharger/")
+                     and k.split("/", 2)[2] == path and number(v) is not None]
+            return sum(valid) if valid else None
+
+        voltage = fallback(get("system", "Dc/Battery/Voltage"), get("battery", "Dc/0/Voltage"))
+        current = fallback(get("system", "Dc/Battery/Current"), get("battery", "Dc/0/Current"))
+        solar_parts = [v for v in (fallback(get("system", "Dc/Pv/Power"), solar_sum("Yield/Power")),
+                                  phases("Ac/PvOnOutput"), phases("Ac/PvOnGrid"), phases("Ac/PvOnGenset")) if v is not None]
         metrics = {
             "solar_power": sum(solar_parts) if solar_parts else None,
             "battery_soc": fallback(get("system", "Dc/Battery/Soc"), get("battery", "Soc")),
@@ -265,6 +286,8 @@ class LiveCollector:
             "ac_out_frequency": get("vebus", "Ac/Out/L1/F"),
             "ac_in_voltage": get("vebus", "Ac/ActiveIn/L1/V"),
             "ac_in_current": get("vebus", "Ac/ActiveIn/L1/I"),
+            "generator_lowest_hz": low if fresh else None,
+            "generator_highest_hz": high if fresh else None,
             "ac_in_frequency": get("vebus", "Ac/ActiveIn/L1/F"),
             "dc_load_power": get("system", "Dc/System/Power"),
             "dc_load_current": get("system", "Dc/System/Current"),
