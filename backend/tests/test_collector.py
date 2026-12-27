@@ -286,3 +286,18 @@ def test_frequency_records_only_generator_extremes_per_run():
     send(collector, path, 50)
     metrics = collector.snapshot()["metrics"]
     assert metrics["generator_lowest_hz"] == metrics["generator_highest_hz"] == 50
+
+
+def test_generator_hz_resets_every_ten_minutes(monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+    collector = LiveCollector()
+    collector.connected = True
+    for elapsed, hz, low, high in [(0, 48, 48, 48), (599, 51, 48, 51), (1, 50, 50, 50)]:
+        now += elapsed
+        send(collector, "generator/0/State", 1)
+        send(collector, "vebus/0/Ac/ActiveIn/ActiveInput", 1)
+        send(collector, "vebus/0/Ac/ActiveIn/L1/F", hz)
+        metrics = collector.snapshot()["metrics"]
+        assert metrics["generator_lowest_hz"] == low
+        assert metrics["generator_highest_hz"] == high
