@@ -1,5 +1,13 @@
 const HOUR = 3_600_000;
 
+// Prefer the last 36 h. If that holds too little usable data (a short generator run,
+// a power cut, a lost GX connection), use 72 h instead of showing no estimate.
+export const LOOKBACKS = [
+  { windowHours: 36, maxOffAgeHours: 18 },
+  { windowHours: 72, maxOffAgeHours: 72 },
+];
+export const MAX_LOOKBACK_HOURS = 72;
+
 export function nextTargetTime(now, time) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
   const [hours, minutes] = time.split(":").map(Number);
@@ -11,10 +19,10 @@ export function nextTargetTime(now, time) {
 
 // Use only consecutive, low-solar summary intervals. A generator interval must
 // show both genset output and accepted AC input; a running engine alone is not enough.
-export function recentRates(rows, now) {
+export function recentRates(rows, now, { windowHours, maxOffAgeHours } = LOOKBACKS[0]) {
   const samples = [...rows].filter((row) => Number.isFinite(Date.parse(row.recorded_at)))
     .sort((a, b) => Date.parse(a.recorded_at) - Date.parse(b.recorded_at));
-  const cutoff = now - 36 * HOUR;
+  const cutoff = now - windowHours * HOUR;
   const totals = { off: { hours: 0, soc: 0, kwh: 0, latest: 0 },
     generator: { hours: 0, soc: 0, kwh: 0, latest: 0 } };
   for (let i = 1; i < samples.length; i += 1) {
@@ -40,10 +48,18 @@ export function recentRates(rows, now) {
   if (off.hours < 0.75 || gen.hours < 0.5 ||
       !(discharge > 0.5 && discharge <= 30) ||
       !(charge > 0.5 && charge <= 30) ||
-      now - off.latest > 18 * HOUR || now - gen.latest > 36 * HOUR) return null;
-  return { discharge, charge, generatorKw: gen.kwh / gen.hours,
+      now - off.latest > maxOffAgeHours * HOUR || now - gen.latest > windowHours * HOUR) return null;
+  return { windowHours, discharge, charge, generatorKw: gen.kwh / gen.hours,
     offHours: off.hours, generatorHours: gen.hours,
     offLatest: off.latest, generatorLatest: gen.latest };
+}
+
+export function plannerRates(rows, now) {
+  for (const lookback of LOOKBACKS) {
+    const rates = recentRates(rows, now, lookback);
+    if (rates) return rates;
+  }
+  return null;
 }
 
 export function fuelPlan({ now, targetTime, minSoc, maxSoc, currentSoc, rows,
@@ -53,8 +69,8 @@ export function fuelPlan({ now, targetTime, minSoc, maxSoc, currentSoc, rows,
       !Number.isFinite(minSoc) || !Number.isFinite(maxSoc) ||
       minSoc < 15 || maxSoc > 100 || minSoc > maxSoc ||
       !(litersPerKwh > 0)) return { reason: "Enter a valid target and wait for live battery data." };
-  const rates = recentRates(rows, now);
-  if (!rates) return { reason: "Not enough recent, low-solar discharge and accepted-generator charging data for a safe estimate." };
+  const rates = plannerRates(rows, now);
+  if (!rates) return { reason: "Not enough low-solar discharge and accepted-generator charging data in the last 3 days for a safe estimate." };
   const horizon = (target.getTime() - now) / HOUR;
   const hoursFor = (soc) => (soc - currentSoc + rates.discharge * horizon) /
     (rates.charge + rates.discharge);

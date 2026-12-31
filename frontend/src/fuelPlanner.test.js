@@ -52,3 +52,27 @@ test("unknown tank fuel is not treated as zero", () => {
     currentSoc: 24, rows, litersPerKwh: 11 / 17.1056, fuelInTank: "" });
   assert.equal(plan.addLiters, null);
 });
+
+test("falls back to 72 h when the last 36 h hold too little generator data", () => {
+  const shifted = [
+    sample(45, 20, 3200, 0, 3200), sample(44.5, 25, 3200, 0, 3200),
+    sample(44, 30, 3200, 0, 3200),
+    // Only 15 minutes of accepted charging before the readings stopped.
+    sample(20, 31, 3000, 0, 3000), sample(19.75, 33, 3000, 0, 3000),
+    sample(2, 44), sample(1.5, 39), sample(1, 34), sample(0.5, 29), sample(0, 24),
+  ];
+  assert.equal(recentRates(shifted, now), null);
+  const plan = fuelPlan({ now, targetTime: "07:00", minSoc: 25, maxSoc: 30,
+    currentSoc: 24, rows: shifted, litersPerKwh: 11 / 17.1056, fuelInTank: "" });
+  assert.equal(plan.reason, undefined);
+  assert.equal(plan.rates.windowHours, 72);
+  assert.equal(plan.rates.generatorLatest, now - 19.75 * hour);
+  assert.ok(plan.litersHigh > 0);
+});
+
+test("prefers the last 36 h and ignores anything older than 72 h", () => {
+  const plan = (at) => fuelPlan({ now: at, targetTime: "07:00", minSoc: 25, maxSoc: 30,
+    currentSoc: 24, rows, litersPerKwh: 11 / 17.1056, fuelInTank: "" });
+  assert.equal(plan(now).rates.windowHours, 36);
+  assert.ok(plan(now + 80 * hour).reason);
+});

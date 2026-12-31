@@ -172,6 +172,38 @@ def test_night_fuel_planner_live_only_and_phone_width(page: Page, width):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
+@pytest.mark.parametrize("width", [320, 1440])
+def test_night_fuel_planner_uses_older_readings_after_a_gap(page: Page, width):
+    now = datetime.now(timezone.utc)
+    def row(hours_ago, soc, power=0):
+        return {"recorded_at": (now - timedelta(hours=hours_ago)).isoformat(),
+                "battery_soc": soc, "generator_power": power,
+                "ac_in_power": power, "solar_power": 0}
+    rows = [row(45, 20, 3200), row(44.5, 25, 3200), row(44, 30, 3200),
+            row(2, 44), row(1.5, 39), row(1, 34), row(.5, 29), row(0, 24)]
+    requested = []
+    page.route("**/api/auth/me", lambda route: route.fulfill(json={"username": "tester", "role": "viewer"}))
+    page.route("**/api/alerts", lambda route: route.fulfill(json={
+        "soc": 24, "active": [], "recent": [],
+        "channels": {"telegram": True, "email": True}}))
+    page.route("**/api/live", lambda route: route.fulfill(json={
+        "status": "live", "metrics": {"battery_soc": 24}, "generator_runs": {"recent": []},
+        "history": [], "alarms": [], "device_count": 0, "topic_count": 0}))
+    page.route("**/api/readings?*", lambda route: (requested.append(route.request.url), route.fulfill(json=rows)))
+    page.route("**/api/reports/generator", lambda route: route.fulfill(json={
+        "fuel_calibration": {"liters_per_kwh": 11 / 17.1056}}))
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(BASE)
+    planner = page.get_by_role("region", name="Night fuel planner")
+    target = page.evaluate("() => { const d = new Date(Date.now() + 10 * 3600000); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }")
+    page.get_by_label("Target time").fill(target)
+    expect(planner).to_contain_text("Generator time")
+    expect(planner).to_contain_text("in the last 72 h")
+    expect(planner).to_contain_text("Using older readings")
+    assert any("limit=2000" in url for url in requested)
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
 @pytest.mark.parametrize("width", [320, 390, 768, 1440])
 def test_responsive_layout_and_exit(page: Page, width):
     page.set_viewport_size({"width": width, "height": 900})
