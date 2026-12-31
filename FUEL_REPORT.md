@@ -51,7 +51,8 @@ production build, and the two browser report tests in `playwright-tests/test_app
 
 The Overview now has a read-only planner for a target time and battery SOC range
 (defaults: 07:00, 25–30%). It uses the live SOC, the previous 36 hours of saved
-summaries, and the fixed 11 L / 3-run calibration. Only low-solar intervals are
+summaries (or 72 hours when those hold too little usable data; the card then says
+so and shows the age of the readings), and the fixed 11 L / 3-run calibration. Only low-solar intervals are
 used: generator charging requires both recorded genset output and accepted AC
 input above 100 W; off-generator discharge requires both inputs below 50 W.
 Continuous sample pairs over 36 minutes apart are rejected. A result requires

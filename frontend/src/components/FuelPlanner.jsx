@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
-import { fuelPlan } from "../fuelPlanner";
+import { fuelPlan, MAX_LOOKBACK_HOURS } from "../fuelPlanner";
 import Icon from "./Icon";
 
 const show = (value) => value.toLocaleString(undefined, { maximumFractionDigits: 1 });
@@ -23,10 +23,10 @@ export default function FuelPlanner({ liveData }) {
     let active = true;
     const controller = new AbortController();
     async function refresh() {
-      const from = new Date(Date.now() - 36 * 3_600_000).toISOString();
+      const from = new Date(Date.now() - MAX_LOOKBACK_HOURS * 3_600_000).toISOString();
       try {
         const [readings, report] = await Promise.all([
-          api(`/readings?from=${encodeURIComponent(from)}&limit=500`, { signal: controller.signal }),
+          api(`/readings?from=${encodeURIComponent(from)}&limit=2000`, { signal: controller.signal }),
           api("/reports/generator", { signal: controller.signal }),
         ]);
         if (active) {
@@ -77,7 +77,8 @@ export default function FuelPlanner({ liveData }) {
                 <div className="fuel-planner-highlight"><span>Allow in tank (25% margin)</span><strong>{show(plan.reserveLiters)} L</strong></div>
                 <div><span>Petrol to add</span><strong>{plan.addLiters == null ? "Enter tank fuel" : `${show(plan.addLiters)} L`}</strong></div>
               </div>
-              <p className="fuel-planner-note">Based on {show(plan.rates.offHours)} h discharging and {show(plan.rates.generatorHours)} h accepted generator charging in the last 36 h, plus the 11 L / 3-run fuel calibration. No fuel level sensor. Check actual tank capacity and leave room for expansion.</p>
+              <p className="fuel-planner-note">Based on {show(plan.rates.offHours)} h discharging and {show(plan.rates.generatorHours)} h accepted generator charging in the last {plan.rates.windowHours} h, plus the 11 L / 3-run fuel calibration. No fuel level sensor. Check actual tank capacity and leave room for expansion.</p>
+              {plan.rates.windowHours > 36 && <p className="fuel-planner-note" role="status">Using older readings: the last 36 h did not have enough data. Last generator charging used was {show(Math.max(0, now - plan.rates.generatorLatest) / 3_600_000)} h ago, last discharging {show(Math.max(0, now - plan.rates.offLatest) / 3_600_000)} h ago.</p>}
               {!accepted && liveData?.generator_runs?.active_run && <p className="fuel-planner-warning" role="alert">Generator running, but AC input is not confirmed accepted. This estimate may not charge the battery.</p>}
               {plan.belowCriticalIn != null && <p className="fuel-planner-warning" role="alert">At the recent discharge rate, 15% could be reached in about {show(Math.max(0, plan.belowCriticalIn))} h. Start charging before then; this card does not schedule a start.</p>}
               {!plan.canReachUpper && <p className="fuel-planner-warning">The upper target may be out of reach by then.</p>}
